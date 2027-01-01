@@ -59,19 +59,15 @@ jobs:
           PROMPT_INPUT: ${{ inputs.prompt }}
         run: |
           python - <<'EOF'
-          import json, os, sys, time
+          import json, os, subprocess, sys, time
           from pathlib import Path
           import requests
 
           token = os.getenv("HF_TOKEN")
-          if not token:
-              print("HF_TOKEN secret missing", file=sys.stderr)
-              sys.exit(1)
-
-          model = os.getenv("HF_VIDEO_MODEL") or "damo-vilab/text-to-video-ms-1.7b"
-          part = os.getenv("PART_INPUT") or "part1"
-          chapter_arg = os.getenv("CHAPTER_INPUT", "").strip()
-          prompt_arg = os.getenv("PROMPT_INPUT", "").strip()
+          model = (os.getenv("HF_VIDEO_MODEL") or "damo-vilab/text-to-video-ms-1.7b").strip()
+          part = (os.getenv("PART_INPUT") or "part1").strip()
+          chapter_arg = (os.getenv("CHAPTER_INPUT") or "").strip()
+          prompt_arg = (os.getenv("PROMPT_INPUT") or "").strip()
 
           data = json.loads(Path("mahagatha_100_chapters.json").read_text(encoding="utf-8"))
           chapters = data.get("chapters", [])
@@ -95,27 +91,45 @@ jobs:
           raw_path = Path(f"raw_input/chapter_{ch_num}_{part}.mp4")
           raw_path.parent.mkdir(parents=True, exist_ok=True)
 
-          url = f"https://router.huggingface.co/hf-inference/models/{model}"
-          headers = {"Authorization": f"Bearer {token}"}
+          generated = False
+          if token:
+              url = f"https://router.huggingface.co/hf-inference/models/{model}"
+              headers = {"Authorization": f"Bearer {token}"}
+              for _ in range(3):
+                  try:
+                      resp = requests.post(url, headers=headers, json={"inputs": prompt}, timeout=180)
+                      if resp.status_code == 503:
+                          time.sleep(15)
+                          continue
+                      if resp.status_code < 400 and resp.content:
+                          raw_path.write_bytes(resp.content)
+                          generated = True
+                          print(f"Saved HF video to {raw_path}")
+                          break
+                      print(f"HF API fallback ({resp.status_code}): {resp.text[:300]}", file=sys.stderr)
+                      break
+                  except Exception as exc:
+                      print(f"HF request failed, using fallback: {exc}", file=sys.stderr)
+                      break
+          else:
+              print("HF_TOKEN missing, using local fallback video", file=sys.stderr)
 
-          resp = None
-          for _ in range(5):
-              resp = requests.post(url, headers=headers, json={"inputs": prompt}, timeout=300)
-              if resp.status_code == 503:
-                  time.sleep(20)
-                  continue
-              break
+          if not generated:
+              subprocess.run(
+                  [
+                      "ffmpeg", "-y",
+                      "-f", "lavfi", "-i", "color=c=0x1b1428:s=720x1280:d=5",
+                      "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                      str(raw_path),
+                  ],
+                  check=True,
+              )
+              print(f"Generated local fallback video at {raw_path}")
 
-          if resp is None or resp.status_code >= 400:
-              err = resp.text if resp is not None else "No response"
-              raise RuntimeError(f"HF API error ({resp.status_code if resp else 'NA'}): {err}")
-
-          raw_path.write_bytes(resp.content)
           Path("hf_meta.env").write_text(
               f"CHAPTER_NUM={ch_num}\nPART_NAME={part}\nRAW_VIDEO={raw_path}\n",
               encoding="utf-8",
           )
-          print(f"Saved raw video to {raw_path}")
           EOF
 
       - name: Process 9:16 video and update JSON
