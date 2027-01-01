@@ -1,0 +1,94 @@
+{
+  "source": "Mahagatha 100 Chapters Hindi Scripts (Bulk Create)",
+  "schema_version": "2.3-hf-video",
+  "start_date": "2027-01-05",
+  "timezone": "Asia/Kolkata",
+  "total_chapters": 100,
+  "total_days": 100,
+  "total_parts": 200,
+  "workflow_settings": {
+    "config_file": "workflow_config.json",
+    "video_generation_provider": "huggingface",
+    "openai_api_enabled": false,
+    "default_model": "Wan-AI/Wan2.1-T2V-1.3B",
+    "fallback_models": [
+      "Lightricks/LTX-Video",
+      "stabilityai/stable-video-diffusion-img2vid-xt"
+    ],
+    "auth_env_var": "HF_TOKEN",
+    "api_base_url": "https://router.huggingface.co/hf-inference/models",
+    "prompt_field": "animation_prompts",
+    "aspect_ratio": "9:16"
+  },
+  "posting_format": {
+    "parts_per_day": 2,
+    "part1_slot": "09:00 IST",
+    "part2_slot": "18:00 IST",
+    "fields_per_part": [
+      "part_number",
+      "scheduled_date",
+      "slot",
+      "hook",
+      "script",
+      "cta",
+      "animation_prompts",
+      "status"
+    ]
+  },
+  "tracks": [
+    {
+      "track_id": "track_01",
+      "filename": "track_01_creation_and_cosmic_myths.json",
+      "theme": "Creation, Trinity & Cosmic Legends",
+      "chapter_range": "1-22",
+      "start_date": "2027-01-05",
+      "end_date": "2027-01-26",
+      "day_count": 22
+    },
+    {
+      "track_id": "track_02",
+      "filename": "track_02_sages_kings_and_avatars.json",
+      "theme": "Sages, Kings, Devotion & Early Avatars",
+      "chapter_range": "23-38",
+      "start_date": "2027-01-27",
+      "end_date": "2027-02-11",
+      "day_count": 16
+    },
+    {
+      "track_id": "track_03",
+      "filename": "track_03_shiva_family_and_shakti.json",
+      "theme": "Shiva Family & Shakti",
+      "chapter_range": "39-43",
+      "start_date": "2027-02-12",
+      "end_date": "2027-02-16",
+      "day_count": 5
+    },
+    {
+      "track_id": "track_04",
+      "filename": "track_04_ramayana.json",
+      "theme": "Ramayana & Lanka Saga",
+      "chapter_range": "44-65",
+      "start_date": "2027-02-17",
+      "end_date": "2027-03-10",
+      "day_count": 22
+    },
+    {
+      "track_id": "track_05",
+      "filename": "track_05_mahabharata_origins.json",
+      "theme": "Mahabharata Origins & Exile",
+      "chapter_range": "66-78",
+      "start_date": "2027-03-11",
+      "end_date": "2027-03-23",
+      "day_count": 13
+    },
+    {
+      "track_id": "track_06",
+      "filename": "track_06_krishna_and_epilogue.json",
+      "theme": "Krishna Leela, Gita & Epilogue",
+      "chapter_range": "79-100",
+      "start_date": "2027-03-24",
+      "end_date": "2027-04-14",
+      "day_count": 22
+    }
+  ]
+}

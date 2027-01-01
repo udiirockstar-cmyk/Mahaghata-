@@ -1,0 +1,42 @@
+{
+  "schema_version": "2.3-hf-video",
+  "updated_at": "2027-01-01T08:51:00+05:30",
+  "timezone": "Asia/Kolkata",
+  "video_generation": {
+    "provider": "huggingface",
+    "openai_api_enabled": false,
+    "auth": {
+      "env_var": "HF_TOKEN",
+      "token_url": "https://huggingface.co/settings/tokens",
+      "billing_tier": "free_tier_with_monthly_credits"
+    },
+    "api_base_url": "https://router.huggingface.co/hf-inference/models",
+    "primary_model": {
+      "task": "text-to-video",
+      "model_id": "Wan-AI/Wan2.1-T2V-1.3B",
+      "aspect_ratio": "9:16",
+      "resolution": "480p",
+      "fps": 16
+    },
+    "fallback_models": [
+      {
+        "task": "text-to-video",
+        "model_id": "Lightricks/LTX-Video",
+        "aspect_ratio": "9:16"
+      },
+      {
+        "task": "image-to-video",
+        "model_id": "stabilityai/stable-video-diffusion-img2vid-xt",
+        "aspect_ratio": "9:16"
+      }
+    ],
+    "prompt_source_field": "parts[].animation_prompts",
+    "request_defaults": {
+      "negative_prompt": "text, watermark, logo, blurry, distorted anatomy",
+      "num_inference_steps": 25,
+      "output_format": "mp4"
+    }
+  },
+  "tracks_index": "index.json",
+  "notes": "Replaced OpenAI API video generation settings with Hugging Face free-tier/open-source model configuration. Set HF_TOKEN in your environment before running."
+}
