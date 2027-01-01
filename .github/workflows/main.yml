@@ -68,7 +68,7 @@ jobs:
               print("HF_TOKEN secret missing", file=sys.stderr)
               sys.exit(1)
 
-          model = os.getenv("HF_VIDEO_MODEL") or "Wan-AI/Wan2.1-T2V-1.3B"
+          model = os.getenv("HF_VIDEO_MODEL") or "damo-vilab/text-to-video-ms-1.7b"
           part = os.getenv("PART_INPUT") or "part1"
           chapter_arg = os.getenv("CHAPTER_INPUT", "").strip()
           prompt_arg = os.getenv("PROMPT_INPUT", "").strip()
