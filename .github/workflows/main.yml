@@ -44,7 +44,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
           python -m pip install --upgrade pip requests
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
@@ -53,6 +53,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_VIDEO_MODEL: ${{ vars.HF_VIDEO_MODEL }}
+          HF_IMAGE_MODEL: ${{ vars.HF_IMAGE_MODEL }}
           CHAPTERS_JSON: mahagatha_100_chapters.json
           PART_INPUT: ${{ inputs.part }}
           CHAPTER_INPUT: ${{ inputs.chapter }}
@@ -63,8 +64,9 @@ jobs:
           from pathlib import Path
           import requests
 
-          token = os.getenv("HF_TOKEN")
-          model = (os.getenv("HF_VIDEO_MODEL") or "damo-vilab/text-to-video-ms-1.7b").strip()
+          token = (os.getenv("HF_TOKEN") or "").strip()
+          video_model = (os.getenv("HF_VIDEO_MODEL") or "damo-vilab/text-to-video-ms-1.7b").strip()
+          image_model = (os.getenv("HF_IMAGE_MODEL") or "black-forest-labs/FLUX.1-schnell").strip()
           part = (os.getenv("PART_INPUT") or "part1").strip()
           chapter_arg = (os.getenv("CHAPTER_INPUT") or "").strip()
           prompt_arg = (os.getenv("PROMPT_INPUT") or "").strip()
@@ -86,48 +88,96 @@ jobs:
 
           ch_num = ch["chapter"]
           title = ch.get("title") or f"Mahagatha Chapter {ch_num}"
-          prompt = prompt_arg or f"Cinematic mythological Indian story scene for {title}, {part}, dramatic lighting, vertical 9:16 composition"
+          prompt = prompt_arg or (
+              f"Cinematic mythological Indian story scene for {title}, {part}, "
+              f"warm gold and indigo lighting, intricate temple atmosphere, vertical 9:16 composition"
+          )
 
           raw_path = Path(f"raw_input/chapter_{ch_num}_{part}.mp4")
+          img_path = Path(f"raw_input/chapter_{ch_num}_{part}.png")
           raw_path.parent.mkdir(parents=True, exist_ok=True)
 
-          generated = False
-          if token:
-              url = f"https://router.huggingface.co/hf-inference/models/{model}"
-              headers = {"Authorization": f"Bearer {token}"}
-              for _ in range(3):
-                  try:
-                      resp = requests.post(url, headers=headers, json={"inputs": prompt}, timeout=180)
-                      if resp.status_code == 503:
-                          time.sleep(15)
-                          continue
-                      if resp.status_code < 400 and resp.content:
-                          raw_path.write_bytes(resp.content)
-                          generated = True
-                          print(f"Saved HF video to {raw_path}")
-                          break
-                      print(f"HF API fallback ({resp.status_code}): {resp.text[:300]}", file=sys.stderr)
-                      break
-                  except Exception as exc:
-                      print(f"HF request failed, using fallback: {exc}", file=sys.stderr)
-                      break
-          else:
-              print("HF_TOKEN missing, using local fallback video", file=sys.stderr)
+          headers = {"Authorization": f"Bearer {token}"} if token else {}
+          generated_video = False
+          used_fallback_card = "0"
 
-          if not generated:
+          def post_hf(model_id: str, payload: dict):
+              url = f"https://router.huggingface.co/hf-inference/models/{model_id}"
+              for _ in range(3):
+                  resp = requests.post(url, headers=headers, json=payload, timeout=180)
+                  if resp.status_code == 503:
+                      time.sleep(15)
+                      continue
+                  return resp
+              return None
+
+          # 1. Try Text-to-Video first
+          if token and video_model:
+              try:
+                  resp = post_hf(video_model, {"inputs": prompt})
+                  if resp is not None and resp.status_code < 400 and resp.content[:4] != b'{"e' and len(resp.content) > 1024:
+                      raw_path.write_bytes(resp.content)
+                      generated_video = True
+                      print(f"Saved HF video to {raw_path}")
+                  else:
+                      code = resp.status_code if resp else "NA"
+                      body = resp.text[:250] if resp else "No response"
+                      print(f"HF video fallback ({code}): {body}", file=sys.stderr)
+              except Exception as exc:
+                  print(f"HF video request failed: {exc}", file=sys.stderr)
+
+          # 2. Fallback: Image API + Ken Burns (zoom/pan) motion
+          if not generated_video and token and image_model:
+              try:
+                  resp = post_hf(image_model, {"inputs": prompt})
+                  if resp is not None and resp.status_code < 400 and len(resp.content) > 1024:
+                      img_path.write_bytes(resp.content)
+                      # Smooth slow zoom-in + slight pan to 1080x1920 @ 24fps (8s)
+                      vf = (
+                          "scale=1600:2844:force_original_aspect_ratio=increase,"
+                          "crop=1600:2844,"
+                          "zoompan=z='min(zoom+0.0008,1.18)':"
+                          "x='(iw-iw/zoom)/2+(iw/16)*sin(on/96)':"
+                          "y='(ih-ih/zoom)/2':"
+                          "d=192:s=1080x1920:fps=24,"
+                          "format=yuv420p"
+                      )
+                      subprocess.run(
+                          [
+                              "ffmpeg", "-y",
+                              "-loop", "1", "-i", str(img_path),
+                              "-vf", vf,
+                              "-t", "8",
+                              "-c:v", "libx264", "-preset", "medium", "-crf", "22",
+                              str(raw_path),
+                          ],
+                          check=True,
+                      )
+                      generated_video = True
+                      print(f"Generated Ken Burns video from HF image at {raw_path}")
+                  else:
+                      code = resp.status_code if resp else "NA"
+                      body = resp.text[:250] if resp else "No response"
+                      print(f"HF image fallback ({code}): {body}", file=sys.stderr)
+              except Exception as exc:
+                  print(f"HF image + Ken Burns failed: {exc}", file=sys.stderr)
+
+          # 3. Last resort: let Src/update_video.py render animated card
+          if not generated_video:
+              used_fallback_card = "1"
               subprocess.run(
                   [
                       "ffmpeg", "-y",
-                      "-f", "lavfi", "-i", "color=c=0x1b1428:s=720x1280:d=5",
+                      "-f", "lavfi", "-i", "color=c=0x140f24:s=720x1280:d=5:r=24",
                       "-c:v", "libx264", "-pix_fmt", "yuv420p",
                       str(raw_path),
                   ],
                   check=True,
               )
-              print(f"Generated local fallback video at {raw_path}")
+              print("Using animated card fallback flag", file=sys.stderr)
 
           Path("hf_meta.env").write_text(
-              f"CHAPTER_NUM={ch_num}\nPART_NAME={part}\nRAW_VIDEO={raw_path}\n",
+              f"CHAPTER_NUM={ch_num}\nPART_NAME={part}\nRAW_VIDEO={raw_path}\nUSED_FALLBACK={used_fallback_card}\n",
               encoding="utf-8",
           )
           EOF
@@ -141,13 +191,19 @@ jobs:
           set +a
 
           OUT_VIDEO="output/chapter_${CHAPTER_NUM}_${PART_NAME}.mp4"
+          EXTRA_ARGS=""
+          if [ "${USED_FALLBACK:-0}" = "1" ]; then
+            EXTRA_ARGS="--fallback-card"
+          fi
+
           python Src/update_video.py \
             --data "$CHAPTERS_JSON" \
             --chapter "$CHAPTER_NUM" \
             --part "$PART_NAME" \
             --input-video "$RAW_VIDEO" \
             --output-video "$OUT_VIDEO" \
-            --status PROCESSED
+            --status PROCESSED \
+            $EXTRA_ARGS
 
           echo "OUT_VIDEO=$OUT_VIDEO" >> "$GITHUB_ENV"
 
