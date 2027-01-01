@@ -1,30 +1,108 @@
-name: Daily Video Automation
+name: Mahagatha Reel Automation
 
 on:
-  schedule:
-    - cron: '30 3 * * *'  # IST 9:00 AM
-    - cron: '30 12 * * *' # IST 6:00 PM
   workflow_dispatch:
+    inputs:
+      chapter:
+        description: "Chapter number (optional, defaults to next PENDING)"
+        required: false
+        type: string
+      part:
+        description: "Chapter part (part1 or part2)"
+        required: false
+        default: "part1"
+        type: choice
+        options:
+          - part1
+          - part2
+      prompt:
+        description: "Custom video prompt (optional)"
+        required: false
+        type: string
+      commit_json:
+        description: "Commit updated JSON back to repo"
+        required: false
+        default: true
+        type: boolean
+  schedule:
+    - cron: "0 4 * * *"
+
+permissions:
+  contents: write
 
 jobs:
-  build:
+  generate-and-process:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install requests
 
-      - name: Run automation script
-        run: python Src/update_video.py
+      - name: Generate video via Hugging Face
+        id: hf_gen
         env:
-          PYTHONUNBUFFERED: "1"
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_VIDEO_MODEL: ${{ vars.HF_VIDEO_MODEL }}
+          CHAPTERS_JSON: mahagatha_100_chapters.json
+          CHAPTER_INPUT: ${{ inputs.chapter }}
+          PART_INPUT: ${{ inputs.part }}
+          PROMPT_INPUT: ${{ inputs.prompt }}
+        run: |
+          python - <<'EOF'
+          import json, os, sys, time
+          from pathlib import Path
+          import requests
+
+          token = os.getenv("HF_TOKEN")
+          if not token:
+              print("HF_TOKEN secret missing", file=sys.stderr)
+              sys.exit(1)
+
+          model = os.getenv("HF_VIDEO_MODEL") or "Wan-AI/Wan2.1-T2V-1.3B"
+          part = os.getenv("PART_INPUT") or "part1"
+          chapter_arg = os.getenv("CHAPTER_INPUT", "").strip()
+          prompt_arg = os.getenv("PROMPT_INPUT", "").strip()
+
+          data = json.loads(Path("mahagatha_100_chapters.json").read_text(encoding="utf-8"))
+          chapters = data.get("chapters", [])
+
+          if chapter_arg:
+              ch = next((c for c in chapters if str(c.get("chapter")) == chapter_arg), None)
+          else:
+              ch = next(
+                  (c for c in chapters if str((c.get(part) or {}).get("status", "PENDING")).upper() == "PENDING"),
+                  None,
+              )
+
+          if not ch:
+              print("No matching chapter found", file=sys.stderr)
+              sys.exit(1)
+
+          ch_num = ch["chapter"]
+          title = ch.get("title") or f"Mahagatha Chapter {ch_num}"
+          prompt = prompt_arg or f"Cinematic mythological Indian story scene for {title}, {part}, dramatic lighting, vertical 9:16 composition"
+
+          raw_path = Path(f"raw_input/chapter_{ch_num}_{part}.mp4")
+          raw_path.parent.mkdir(parents=True, exist_ok=True)
+
+          url = f"https://router.huggingface.co/hf-inference/models/{model}"
+          headers = {"Authorization": f"Bearer {token}"}
+
+          resp = None
+          for _ in range(5):
+              resp = requests.post
