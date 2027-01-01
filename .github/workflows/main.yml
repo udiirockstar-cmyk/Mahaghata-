@@ -25,6 +25,6 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
       - name: Run automation script
-        run: python src/update_video.py
+        run: python Src/update_video.py
         env:
           PYTHONUNBUFFERED: "1"
